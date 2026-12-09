@@ -1,0 +1,223 @@
+#include <iostream>
+#include <string>
+#include <sqlite3.h>
+using namespace std;
+
+sqlite3* db = nullptr;
+
+// Execute an SQL statement
+void execute(string sql) {
+    char* error = nullptr;
+
+    if (sqlite3_exec(db, sql.c_str(), nullptr, nullptr, &error)
+        != SQLITE_OK) {
+        cout << "Database error: " << error << endl;
+        sqlite3_free(error);
+    }
+}
+
+// Prepare an SQL statement
+sqlite3_stmt* prepare(string sql) {
+    sqlite3_stmt* stmt = nullptr;
+
+    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, nullptr)
+        != SQLITE_OK) {
+        cout << "Database error: " << sqlite3_errmsg(db) << endl;
+    }
+
+    return stmt;
+}
+
+// Read text input
+string readText(string message) {
+    string value;
+    cout << message;
+    getline(cin >> ws, value);
+    return value;
+}
+
+// Display one contact
+void printContact(sqlite3_stmt* stmt) {
+    cout << "\nID: " << sqlite3_column_int(stmt, 0) << endl;
+    cout << "Name: " << sqlite3_column_text(stmt, 1) << endl;
+    cout << "Phone: " << sqlite3_column_text(stmt, 2) << endl;
+    cout << "Email: " << sqlite3_column_text(stmt, 3) << endl;
+    cout << "Address: " << sqlite3_column_text(stmt, 4) << endl;
+}
+
+// Add a new contact
+void addContact() {
+    string name = readText("Name: ");
+    string phone = readText("Phone: ");
+    string email = readText("Email: ");
+    string address = readText("Address: ");
+
+    sqlite3_stmt* stmt = prepare(
+        "INSERT INTO contacts (name, phone, email, address) "
+        "VALUES (?, ?, ?, ?);"
+    );
+
+    if (!stmt) return;
+
+    sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, phone.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 3, email.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 4, address.c_str(), -1, SQLITE_TRANSIENT);
+
+    if (sqlite3_step(stmt) == SQLITE_DONE)
+        cout << "Contact added successfully.\n";
+    else
+        cout << "Could not add contact.\n";
+
+    sqlite3_finalize(stmt);
+}
+
+// Display all contacts
+void displayContacts() {
+    sqlite3_stmt* stmt = prepare(
+        "SELECT * FROM contacts;"
+    );
+
+    if (!stmt) return;
+
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        printContact(stmt);
+        cout << "----------------------\n";
+    }
+
+    sqlite3_finalize(stmt);
+}
+
+// Search by name, phone, or email
+void searchContact() {
+    string search = readText("Enter name, phone, or email: ");
+
+    sqlite3_stmt* stmt = prepare(
+        "SELECT * FROM contacts "
+        "WHERE name LIKE ? OR phone LIKE ? OR email LIKE ?;"
+    );
+
+    if (!stmt) return;
+
+    string pattern = "%" + search + "%";
+
+    sqlite3_bind_text(stmt, 1, pattern.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, pattern.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 3, pattern.c_str(), -1, SQLITE_TRANSIENT);
+
+    bool found = false;
+
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        printContact(stmt);
+        cout << "----------------------\n";
+        found = true;
+    }
+
+    if (!found)
+        cout << "Contact not found.\n";
+
+    sqlite3_finalize(stmt);
+}
+
+// Update contact information
+void updateContact() {
+    int id;
+    cout << "Contact ID: ";
+    cin >> id;
+
+    string name = readText("New name: ");
+    string phone = readText("New phone: ");
+    string email = readText("New email: ");
+    string address = readText("New address: ");
+
+    sqlite3_stmt* stmt = prepare(
+        "UPDATE contacts "
+        "SET name = ?, phone = ?, email = ?, address = ? "
+        "WHERE contact_id = ?;"
+    );
+
+    if (!stmt) return;
+
+    sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, phone.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 3, email.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 4, address.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 5, id);
+
+    if (sqlite3_step(stmt) == SQLITE_DONE &&
+        sqlite3_changes(db) > 0)
+        cout << "Contact updated successfully.\n";
+    else
+        cout << "Contact not found.\n";
+
+    sqlite3_finalize(stmt);
+}
+
+// Delete a contact
+void deleteContact() {
+    int id;
+    cout << "Contact ID: ";
+    cin >> id;
+
+    sqlite3_stmt* stmt = prepare(
+        "DELETE FROM contacts WHERE contact_id = ?;"
+    );
+
+    if (!stmt) return;
+
+    sqlite3_bind_int(stmt, 1, id);
+
+    if (sqlite3_step(stmt) == SQLITE_DONE &&
+        sqlite3_changes(db) > 0)
+        cout << "Contact deleted successfully.\n";
+    else
+        cout << "Contact not found.\n";
+
+    sqlite3_finalize(stmt);
+}
+
+int main() {
+    if (sqlite3_open("contacts.db", &db) != SQLITE_OK) {
+        cout << "Cannot open database.\n";
+        return 1;
+    }
+
+    execute(
+        "CREATE TABLE IF NOT EXISTS contacts ("
+        "contact_id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "name VARCHAR(100) NOT NULL,"
+        "phone VARCHAR(20) NOT NULL,"
+        "email VARCHAR(100),"
+        "address VARCHAR(200),"
+        "created_at TEXT DEFAULT CURRENT_TIMESTAMP);"
+    );
+
+    int choice;
+
+    do {
+        cout << "\n===== Contact Management System =====\n";
+        cout << "1. Add Contact\n";
+        cout << "2. Display All Contacts\n";
+        cout << "3. Search Contact\n";
+        cout << "4. Update Contact\n";
+        cout << "5. Delete Contact\n";
+        cout << "0. Exit\n";
+        cout << "Choice: ";
+
+        cin >> choice;
+
+        switch (choice) {
+        case 1: addContact(); break;
+        case 2: displayContacts(); break;
+        case 3: searchContact(); break;
+        case 4: updateContact(); break;
+        case 5: deleteContact(); break;
+        case 0: cout << "Goodbye!\n"; break;
+        default: cout << "Invalid choice.\n";
+        }
+
+    } while (choice != 0);
+
+    sqlite3_close(db);
+    return 0;
+}
