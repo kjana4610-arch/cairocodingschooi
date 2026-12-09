@@ -1,0 +1,324 @@
+#include <iostream>
+#include <vector>
+#include <string>
+#include <iomanip>
+#include <limits>
+using namespace std;
+
+// Student class: stores each student's information
+class Student {
+public:
+    string name;
+    int id;
+    double grade;
+
+    Student(string studentName, int studentId, double studentGrade) {
+        name = studentName;
+        id = studentId;
+        grade = studentGrade;
+    }
+
+    void print() const {
+        cout << left << setw(10) << id
+             << setw(25) << name
+             << fixed << setprecision(2) << grade << endl;
+    }
+};
+
+// Display all students
+void displayStudents(const vector<Student>& students) {
+    if (students.empty()) {
+        cout << "\nNo students available.\n";
+        return;
+    }
+
+    cout << "\nID        Name                     Grade\n";
+    cout << "------------------------------------------\n";
+
+    for (int i = 0; i < (int)students.size(); i++) {
+        students[i].print();
+    }
+}
+
+// Add a new student
+void addStudent(vector<Student>& students) {
+    string name;
+    int id;
+    double grade;
+
+    cout << "Enter student ID: ";
+    cin >> id;
+
+    // Check that the ID is unique
+    for (int i = 0; i < (int)students.size(); i++) {
+        if (students[i].id == id) {
+            cout << "This ID already exists.\n";
+            return;
+        }
+    }
+
+    cin.ignore(numeric_limits<streamsize>::max(), '\n');
+
+    cout << "Enter student name: ";
+    getline(cin, name);
+
+    cout << "Enter student grade: ";
+    cin >> grade;
+
+    students.push_back(Student(name, id, grade));
+
+    cout << "Student added successfully.\n";
+}
+
+// Selection Sort by grade in descending order
+void selectionSortByGrade(vector<Student>& students) {
+    int n = (int)students.size();
+    int comparisons = 0;
+
+    for (int i = 0; i < n - 1; i++) {
+        int highestIndex = i;
+
+        for (int j = i + 1; j < n; j++) {
+            comparisons++;
+
+            if (students[j].grade > students[highestIndex].grade) {
+                highestIndex = j;
+            }
+        }
+
+        if (highestIndex != i) {
+            Student temp = students[i];
+            students[i] = students[highestIndex];
+            students[highestIndex] = temp;
+        }
+    }
+
+    cout << "\nStudents sorted by grade (highest first).\n";
+    cout << "Number of comparisons: " << comparisons << endl;
+    cout << "Time Complexity: O(n^2)\n";
+
+    displayStudents(students);
+
+    cout << "\nStudent Rankings:\n";
+
+    for (int i = 0; i < n; i++) {
+        cout << "Rank " << i + 1 << ": "
+             << students[i].name
+             << " - " << students[i].grade << endl;
+    }
+}
+
+// Linear Search by student name
+void linearSearchByName(const vector<Student>& students) {
+    if (students.empty()) {
+        cout << "No students available.\n";
+        return;
+    }
+
+    string searchName;
+    int comparisons = 0;
+    bool found = false;
+
+    cin.ignore(numeric_limits<streamsize>::max(), '\n');
+
+    cout << "Enter student name: ";
+    getline(cin, searchName);
+
+    for (int i = 0; i < (int)students.size(); i++) {
+        comparisons++;
+
+        if (students[i].name == searchName) {
+            cout << "\nStudent found:\n";
+            students[i].print();
+            found = true;
+            break;
+        }
+    }
+
+    if (!found) {
+        cout << "Student not found.\n";
+    }
+
+    cout << "Number of comparisons: " << comparisons << endl;
+    cout << "Time Complexity: O(n)\n";
+}
+
+// Selection Sort by ID to prepare for Binary Search
+void sortByID(vector<Student>& students) {
+    int n = (int)students.size();
+
+    for (int i = 0; i < n - 1; i++) {
+        int smallestIndex = i;
+
+        for (int j = i + 1; j < n; j++) {
+            if (students[j].id < students[smallestIndex].id) {
+                smallestIndex = j;
+            }
+        }
+
+        if (smallestIndex != i) {
+            Student temp = students[i];
+            students[i] = students[smallestIndex];
+            students[smallestIndex] = temp;
+        }
+    }
+}
+
+// Binary Search by student ID
+void binarySearchByID(vector<Student>& students) {
+    if (students.empty()) {
+        cout << "No students available.\n";
+        return;
+    }
+
+    // Binary Search requires sorted data
+    sortByID(students);
+
+    int searchID;
+    int comparisons = 0;
+    int left = 0;
+    int right = (int)students.size() - 1;
+    int foundIndex = -1;
+
+    cout << "Enter student ID: ";
+    cin >> searchID;
+
+    while (left <= right) {
+        int mid = left + (right - left) / 2;
+
+        comparisons++;
+
+        if (students[mid].id == searchID) {
+            foundIndex = mid;
+            break;
+        }
+        else if (students[mid].id < searchID) {
+            left = mid + 1;
+        }
+        else {
+            right = mid - 1;
+        }
+    }
+
+    if (foundIndex != -1) {
+        cout << "\nStudent found:\n";
+        students[foundIndex].print();
+    }
+    else {
+        cout << "Student not found.\n";
+    }
+
+    cout << "Number of comparisons: " << comparisons << endl;
+    cout << "Time Complexity: O(log n)\n";
+}
+
+// Recursive function to calculate the total grades
+double totalGrades(const vector<Student>& students, int n) {
+    // Base case
+    if (n == 0) {
+        return 0;
+    }
+
+    // Recursive case
+    return students[n - 1].grade + totalGrades(students, n - 1);
+}
+
+// Display statistics
+void displayStatistics(const vector<Student>& students) {
+    if (students.empty()) {
+        cout << "No students available.\n";
+        return;
+    }
+
+    int n = (int)students.size();
+
+    double total = totalGrades(students, n);
+    double average = total / n;
+
+    int highestIndex = 0;
+    int lowestIndex = 0;
+
+    for (int i = 1; i < n; i++) {
+        if (students[i].grade > students[highestIndex].grade) {
+            highestIndex = i;
+        }
+
+        if (students[i].grade < students[lowestIndex].grade) {
+            lowestIndex = i;
+        }
+    }
+
+    cout << "\nClass Statistics\n";
+    cout << "------------------------\n";
+
+    cout << "Number of students: " << n << endl;
+
+    cout << "Total grades: "
+         << fixed << setprecision(2) << total << endl;
+
+    cout << "Class average: " << average << endl;
+
+    cout << "Highest grade: "
+         << students[highestIndex].grade
+         << " - " << students[highestIndex].name << endl;
+
+    cout << "Lowest grade: "
+         << students[lowestIndex].grade
+         << " - " << students[lowestIndex].name << endl;
+}
+
+// Main function
+int main() {
+    vector<Student> students;
+    int choice;
+
+    do {
+        cout << "\n===== Student Grades System =====\n";
+        cout << "1. Add Student\n";
+        cout << "2. Display Students\n";
+        cout << "3. Sort Students by Grade\n";
+        cout << "4. Linear Search by Name\n";
+        cout << "5. Binary Search by ID\n";
+        cout << "6. Display Statistics\n";
+        cout << "0. Exit\n";
+        cout << "Enter your choice: ";
+
+        cin >> choice;
+
+        switch (choice) {
+        case 1:
+            addStudent(students);
+            break;
+
+        case 2:
+            displayStudents(students);
+            break;
+
+        case 3:
+            selectionSortByGrade(students);
+            break;
+
+        case 4:
+            linearSearchByName(students);
+            break;
+
+        case 5:
+            binarySearchByID(students);
+            break;
+
+        case 6:
+            displayStatistics(students);
+            break;
+
+        case 0:
+            cout << "Exiting program. Goodbye!\n";
+            break;
+
+        default:
+            cout << "Invalid choice. Try again.\n";
+        }
+
+    } while (choice != 0);
+
+    return 0;
+}
