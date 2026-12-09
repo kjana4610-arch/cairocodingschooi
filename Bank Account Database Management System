@@ -1,0 +1,350 @@
+#include <iostream>
+#include <string>
+#include <iomanip>
+#include <sqlite3.h>
+using namespace std;
+
+sqlite3* db = nullptr;
+
+// Execute an SQL statement
+void execute(string sql) {
+    char* error = nullptr;
+
+    if (sqlite3_exec(db, sql.c_str(), nullptr, nullptr, &error)
+        != SQLITE_OK) {
+        cout << "Database error: " << error << endl;
+        sqlite3_free(error);
+    }
+}
+
+// Prepare an SQL statement
+sqlite3_stmt* prepare(string sql) {
+    sqlite3_stmt* stmt = nullptr;
+
+    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, nullptr)
+        != SQLITE_OK) {
+        cout << "Database error: " << sqlite3_errmsg(db) << endl;
+    }
+
+    return stmt;
+}
+
+// Read a string safely
+string readText(string message) {
+    string value;
+    cout << message;
+    getline(cin >> ws, value);
+    return value;
+}
+
+// Add a new bank account
+void addAccount() {
+    string number = readText("Account number: ");
+    string name = readText("Holder name: ");
+    string type = readText("Account type: ");
+    string phone = readText("Phone: ");
+    string address = readText("Address: ");
+
+    double balance;
+    cout << "Initial balance: ";
+    cin >> balance;
+
+    if (balance < 0) {
+        cout << "Balance cannot be negative.\n";
+        return;
+    }
+
+    sqlite3_stmt* stmt = prepare(
+        "INSERT INTO accounts "
+        "(account_number, holder_name, account_type, balance, phone, address) "
+        "VALUES (?, ?, ?, ?, ?, ?);"
+    );
+
+    if (!stmt) return;
+
+    sqlite3_bind_text(stmt, 1, number.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, name.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 3, type.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_double(stmt, 4, balance);
+    sqlite3_bind_text(stmt, 5, phone.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 6, address.c_str(), -1, SQLITE_TRANSIENT);
+
+    if (sqlite3_step(stmt) == SQLITE_DONE)
+        cout << "Account added successfully.\n";
+    else
+        cout << "Could not add account. Check the account number.\n";
+
+    sqlite3_finalize(stmt);
+}
+
+// Display accounts
+void displayAccounts() {
+    sqlite3_stmt* stmt = prepare(
+        "SELECT account_number, holder_name, account_type, balance "
+        "FROM accounts;"
+    );
+
+    if (!stmt) return;
+
+    cout << "\nAccount Number | Name | Type | Balance\n";
+
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        cout << sqlite3_column_text(stmt, 0) << " | "
+             << sqlite3_column_text(stmt, 1) << " | "
+             << sqlite3_column_text(stmt, 2) << " | "
+             << fixed << setprecision(2)
+             << sqlite3_column_double(stmt, 3) << endl;
+    }
+
+    sqlite3_finalize(stmt);
+}
+
+// Search for an account
+void searchAccount() {
+    string number = readText("Account number: ");
+
+    sqlite3_stmt* stmt = prepare(
+        "SELECT * FROM accounts WHERE account_number = ?;"
+    );
+
+    if (!stmt) return;
+
+    sqlite3_bind_text(stmt, 1, number.c_str(), -1, SQLITE_TRANSIENT);
+
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+        cout << "\nAccount found:\n";
+        cout << "ID: " << sqlite3_column_int(stmt, 0) << endl;
+        cout << "Number: " << sqlite3_column_text(stmt, 1) << endl;
+        cout << "Name: " << sqlite3_column_text(stmt, 2) << endl;
+        cout << "Type: " << sqlite3_column_text(stmt, 3) << endl;
+        cout << "Balance: " << sqlite3_column_double(stmt, 4) << endl;
+        cout << "Phone: " << sqlite3_column_text(stmt, 5) << endl;
+        cout << "Address: " << sqlite3_column_text(stmt, 6) << endl;
+    } else {
+        cout << "Account not found.\n";
+    }
+
+    sqlite3_finalize(stmt);
+}
+
+// Deposit or withdraw money
+void makeTransaction() {
+    string number = readText("Account number: ");
+
+    int choice;
+    cout << "1. Deposit\n2. Withdraw\nChoice: ";
+    cin >> choice;
+
+    if (choice != 1 && choice != 2) {
+        cout << "Invalid choice.\n";
+        return;
+    }
+
+    double amount;
+    cout << "Amount: ";
+    cin >> amount;
+
+    if (amount <= 0) {
+        cout << "Amount must be positive.\n";
+        return;
+    }
+
+    execute("BEGIN TRANSACTION;");
+
+    sqlite3_stmt* stmt = prepare(
+        "SELECT account_id, balance FROM accounts "
+        "WHERE account_number = ?;"
+    );
+
+    if (!stmt) {
+        execute("ROLLBACK;");
+        return;
+    }
+
+    sqlite3_bind_text(stmt, 1, number.c_str(), -1, SQLITE_TRANSIENT);
+
+    if (sqlite3_step(stmt) != SQLITE_ROW) {
+        cout << "Account not found.\n";
+        sqlite3_finalize(stmt);
+        execute("ROLLBACK;");
+        return;
+    }
+
+    int id = sqlite3_column_int(stmt, 0);
+    double balance = sqlite3_column_double(stmt, 1);
+
+    sqlite3_finalize(stmt);
+
+    if (choice == 2 && amount > balance) {
+        cout << "Insufficient balance.\n";
+        execute("ROLLBACK;");
+        return;
+    }
+
+    double newBalance = (choice == 1)
+        ? balance + amount : balance - amount;
+
+    stmt = prepare(
+        "UPDATE accounts SET balance = ? WHERE account_id = ?;"
+    );
+
+    if (!stmt) {
+        execute("ROLLBACK;");
+        return;
+    }
+
+    sqlite3_bind_double(stmt, 1, newBalance);
+    sqlite3_bind_int(stmt, 2, id);
+
+    bool updated = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+
+    if (!updated) {
+        execute("ROLLBACK;");
+        cout << "Transaction failed.\n";
+        return;
+    }
+
+    stmt = prepare(
+        "INSERT INTO transactions "
+        "(account_id, type, amount, balance_after) "
+        "VALUES (?, ?, ?, ?);"
+    );
+
+    if (!stmt) {
+        execute("ROLLBACK;");
+        return;
+    }
+
+    string type = (choice == 1) ? "Deposit" : "Withdraw";
+
+    sqlite3_bind_int(stmt, 1, id);
+    sqlite3_bind_text(stmt, 2, type.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_double(stmt, 3, amount);
+    sqlite3_bind_double(stmt, 4, newBalance);
+
+    bool recorded = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+
+    if (!recorded) {
+        execute("ROLLBACK;");
+        cout << "Transaction failed.\n";
+        return;
+    }
+
+    execute("COMMIT;");
+
+    cout << "Transaction successful.\n";
+    cout << "New balance: " << newBalance << endl;
+}
+
+// Update account information
+void updateAccount() {
+    string number = readText("Account number: ");
+    string name = readText("New holder name: ");
+    string phone = readText("New phone: ");
+    string address = readText("New address: ");
+
+    sqlite3_stmt* stmt = prepare(
+        "UPDATE accounts SET holder_name = ?, phone = ?, address = ? "
+        "WHERE account_number = ?;"
+    );
+
+    if (!stmt) return;
+
+    sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, phone.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 3, address.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 4, number.c_str(), -1, SQLITE_TRANSIENT);
+
+    if (sqlite3_step(stmt) == SQLITE_DONE &&
+        sqlite3_changes(db) > 0)
+        cout << "Account updated successfully.\n";
+    else
+        cout << "Account not found.\n";
+
+    sqlite3_finalize(stmt);
+}
+
+// Delete an account
+void deleteAccount() {
+    string number = readText("Account number: ");
+
+    sqlite3_stmt* stmt = prepare(
+        "DELETE FROM accounts WHERE account_number = ?;"
+    );
+
+    if (!stmt) return;
+
+    sqlite3_bind_text(stmt, 1, number.c_str(), -1, SQLITE_TRANSIENT);
+
+    if (sqlite3_step(stmt) == SQLITE_DONE &&
+        sqlite3_changes(db) > 0)
+        cout << "Account deleted.\n";
+    else
+        cout << "Account not found.\n";
+
+    sqlite3_finalize(stmt);
+}
+
+int main() {
+    if (sqlite3_open("bank.db", &db) != SQLITE_OK) {
+        cout << "Cannot open database.\n";
+        return 1;
+    }
+
+    execute("PRAGMA foreign_keys = ON;");
+
+    execute(
+        "CREATE TABLE IF NOT EXISTS accounts ("
+        "account_id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "account_number TEXT UNIQUE NOT NULL,"
+        "holder_name TEXT NOT NULL,"
+        "account_type TEXT,"
+        "balance REAL NOT NULL CHECK(balance >= 0),"
+        "phone TEXT,"
+        "address TEXT);"
+    );
+
+    execute(
+        "CREATE TABLE IF NOT EXISTS transactions ("
+        "transaction_id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "account_id INTEGER NOT NULL,"
+        "type TEXT NOT NULL,"
+        "amount REAL NOT NULL,"
+        "balance_after REAL NOT NULL,"
+        "transaction_date TEXT DEFAULT CURRENT_TIMESTAMP,"
+        "FOREIGN KEY(account_id) REFERENCES accounts(account_id) "
+        "ON DELETE CASCADE);"
+    );
+
+    int choice;
+
+    do {
+        cout << "\n===== Bank Account System =====\n";
+        cout << "1. Add Account\n";
+        cout << "2. Display All Accounts\n";
+        cout << "3. Search Account\n";
+        cout << "4. Deposit / Withdraw\n";
+        cout << "5. Update Account\n";
+        cout << "6. Delete Account\n";
+        cout << "0. Exit\n";
+        cout << "Choice: ";
+        cin >> choice;
+
+        switch (choice) {
+        case 1: addAccount(); break;
+        case 2: displayAccounts(); break;
+        case 3: searchAccount(); break;
+        case 4: makeTransaction(); break;
+        case 5: updateAccount(); break;
+        case 6: deleteAccount(); break;
+        case 0: cout << "Goodbye!\n"; break;
+        default: cout << "Invalid choice.\n";
+        }
+
+    } while (choice != 0);
+
+    sqlite3_close(db);
+    return 0;
+}
